@@ -1,0 +1,6 @@
+{
+  "name": "PhsarPro — Grocery Store & POS Management",
+  "description": "Bilingual Khmer & English Grocery Store Management System with real-time POS terminal, inventory, purchasing, suppliers, customers, finance, reports, and role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
