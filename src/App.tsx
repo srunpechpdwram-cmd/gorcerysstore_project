@@ -21,7 +21,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AuthScreen } from './components/AuthScreen';
 import { CustomersView } from './components/CustomersView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -30,6 +29,7 @@ import { InventoryView } from './components/InventoryView';
 import { PosView } from './components/PosView';
 import { ProductsView } from './components/ProductsView';
 import { ProfileView } from './components/ProfileView';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import { PromotionsView } from './components/PromotionsView';
 import { PurchasesView } from './components/PurchasesView';
 import { ReportsView } from './components/ReportsView';
@@ -39,13 +39,18 @@ import { SuppliersView } from './components/SuppliersView';
 import { UsersRolesView } from './components/UsersRolesView';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { t } from './lib/i18n';
+import { navigateTo, useLocation } from './lib/router';
 import { STORE_ASSETS } from './lib/seedData';
 import type { ModuleKey } from './types/store';
 
+const MODULE_KEYS: ModuleKey[] = [
+  'dashboard', 'pos', 'products', 'inventory', 'purchases', 'suppliers', 'customers',
+  'sales', 'promotions', 'finance', 'reports', 'users', 'settings', 'profile',
+];
+
+// Rendered only inside <ProtectedRoute>, so a signed-in user is guaranteed here.
 function MainShell() {
   const {
-    user,
-    authReady,
     storeReady,
     store,
     lang,
@@ -58,20 +63,11 @@ function MainShell() {
     refreshError,
   } = useStore();
 
-  const [activeModule, setActiveModule] = useState<ModuleKey>('dashboard');
+  // The URL is the source of truth for the open module: /dashboard, /pos, ...
+  const { pathname } = useLocation();
+  const pathKey = pathname.slice(1) as ModuleKey;
+  const activeModule: ModuleKey = MODULE_KEYS.includes(pathKey) ? pathKey : 'dashboard';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
-  if (!authReady) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500">
-        {t(lang, 'loadingStore')}
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <AuthScreen />;
-  }
 
   if (!storeReady) {
     return (
@@ -109,7 +105,7 @@ function MainShell() {
     : visiblePos[0]?.key || visibleAdmin[0]?.key || 'profile';
 
   const navigate = (m: ModuleKey) => {
-    setActiveModule(m);
+    navigateTo(`/${m}`);
     setMobileNavOpen(false);
   };
 
@@ -319,7 +315,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <StoreProvider>
-        <MainShell />
+        <ProtectedRoute>
+          <MainShell />
+        </ProtectedRoute>
       </StoreProvider>
     </ErrorBoundary>
   );

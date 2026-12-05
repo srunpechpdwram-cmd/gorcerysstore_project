@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  browserLocalPersistence,
+  browserSessionPersistence,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
@@ -19,6 +25,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { navigateTo } from '../lib/router';
 import {
   buildInitialOwnerStaff,
   buildInitialStore,
@@ -73,7 +80,11 @@ interface StoreContextValue {
   expenses: Expense[];
   auditLogs: AuditLog[];
   activeShift: Shift | null;
-  signIn: () => Promise<void>;
+  /** True once a verified user is signed in. */
+  isAuthenticated: boolean;
+  signIn: (remember?: boolean) => Promise<void>;
+  signInWithEmail: (email: string, password: string, remember: boolean) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   hasPermission: (module: ModuleKey) => boolean;
   logAction: (action: string, module: string, details?: string) => Promise<void>;
@@ -130,7 +141,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+    // Fires on login, logout, page refresh (session restore) and when Firebase can no longer
+    // refresh the ID token (account disabled/deleted, session revoked) -> user becomes null.
+    const unsub = onAuthStateChanged(auth, (rawUser) => {
+      // Firestore rules require email_verified, so an unverified password account is treated
+      // as signed out instead of letting it hit permission errors.
+      const firebaseUser = rawUser && rawUser.emailVerified ? rawUser : null;
       setUser(firebaseUser);
       setAuthReady(true);
       if (!firebaseUser) {
@@ -353,14 +369,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signIn = async () => {
+  // "Remember me": keep the session across browser restarts (local) or only for this tab (session).
+  const applyPersistence = (remember: boolean) =>
+    setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+
+  const signIn = async (remember = true) => {
     setRefreshError(null);
+    await applyPersistence(remember);
     await signInWithPopup(auth, googleProvider);
+  };
+
+  const signInWithEmail = async (email: string, password: string, remember: boolean) => {
+    setRefreshError(null);
+    await applyPersistence(remember);
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    if (!cred.user.emailVerified) {
+      // Send (or re-send) the verification link, then end the session until it is confirmed.
+      await sendEmailVerification(cred.user).catch(() => undefined);
+      await firebaseSignOut(auth);
+      const err = new Error('Email not verified');
+      (err as Error & { code: string }).code = 'auth/email-not-verified';
+      throw err;
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    await sendPasswordResetEmail(auth, email);
   };
 
   const signOut = async () => {
     setPreviewRole(null);
     await firebaseSignOut(auth);
+    // Replace (not push) so Back cannot return to a protected page entry.
+    navigateTo('/login', true);
   };
 
   return (
@@ -391,7 +432,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         expenses,
         auditLogs,
         activeShift,
+        isAuthenticated: !!user,
         signIn,
+        signInWithEmail,
+        resetPassword,
         signOut,
         hasPermission,
         logAction,
